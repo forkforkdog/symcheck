@@ -371,7 +371,7 @@ def may_alias(a, b):
         other = b if ta == 'kecb' else a
         return other[0] not in ('k', 'kec', 'kecb')
     if ta == 'kec' or tb == 'kec':
-        # keccak against a plain number: only a hash collision (hevm may still report one, H3)
+        # keccak against a plain number: only a hash collision (hevm may still report one)
         other = b if ta == 'kec' else a
         return other[0] not in ('k', 'kec')
     if ta == 'op' and tb == 'op' and a[1] == '+' and b[1] == '+':
