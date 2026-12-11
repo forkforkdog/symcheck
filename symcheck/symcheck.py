@@ -656,8 +656,10 @@ class Frame:
 
 
 class Analyzer:
-    def __init__(self, sl, max_ops=400000, max_depth=24, loop_unroll=300, time_limit=120.0):
+    def __init__(self, sl, max_ops=400000, max_depth=24, loop_unroll=300, time_limit=120.0, mem_limit_mb=3072):
         self.sl = sl
+        self.mem_limit = mem_limit_mb << 20
+        self.mem_ceiling = float('inf')
         self.max_ops = max_ops
         self.time_limit = time_limit
         self.deadline = None
@@ -802,6 +804,7 @@ class Analyzer:
             st.env[self.vid(frame, p)] = self.param_term(p, p.name)
         try:
             self.deadline = time.time() + self.time_limit
+            self.mem_ceiling = rss_bytes() + self.mem_limit
             _deps_cache.clear()
             self.widening = 0
             self.run_function(frame, st, depth=0)
@@ -809,6 +812,9 @@ class Analyzer:
         except Limit as e:
             complete = False
             self.notes.append('analysis stopped: %s (results are a lower bound)' % e)
+        except RecursionError:
+            complete = False
+            self.notes.append('analysis stopped: nesting too deep (results are a lower bound)')
         return complete
 
     def param_term(self, p, path):
@@ -1317,8 +1323,11 @@ class Analyzer:
             self.ops += 1
             if self.ops > self.max_ops:
                 raise Limit('more than %d IR operations' % self.max_ops)
-            if self.deadline is not None and (self.ops & 63) == 0 and time.time() > self.deadline:
-                raise Limit('more than %.0f s of analysis' % self.time_limit)
+            if self.deadline is not None and (self.ops & 63) == 0:
+                if time.time() > self.deadline:
+                    raise Limit('more than %.0f s of analysis' % self.time_limit)
+                if rss_bytes() > self.mem_ceiling:
+                    raise Limit('more than %d MB of memory' % (self.mem_limit >> 20))
             r = self.exec_ir(frame, ir, st, depth)
             if r is not None:
                 return r
@@ -2151,6 +2160,7 @@ def parse_args(argv=None):
     ap.add_argument('--show', default=','.join(['CONCRETE', 'MAY-ALIAS', 'PARTIAL', 'UNRESOLVED', 'IMMUTABLE', 'FIXED', 'SYMBOLIC']))
     ap.add_argument('--max-ops', type=int, default=400000)
     ap.add_argument('--time-limit', type=float, default=120.0, help='seconds of analysis per test (then INCOMPLETE)')
+    ap.add_argument('--mem-limit', type=int, default=3072, help='MB of extra memory per test (then INCOMPLETE)')
     ap.add_argument('--bindings', default='', help='runtime bindings of test variables (symdyn.py probe)')
     ap.add_argument('--trace', action='store_true', help='print every IR op to stderr (debug)')
     ap.add_argument('--shard', default='', help='k/n: analyse every n-th test starting at k')
@@ -2169,7 +2179,7 @@ def in_big_stack(fn, *args):
     """Run fn in a thread with a large stack: deep call chains in big protocols exceed the
     default recursion limit."""
     import threading
-    sys.setrecursionlimit(200000)
+    sys.setrecursionlimit(30000)
     threading.stack_size(1 << 30)
     out = {}
 
@@ -2220,7 +2230,7 @@ def run(sl, a):
                 if idx % n != k:
                     continue
             t0 = time.time()
-            an = Analyzer(sl, max_ops=a.max_ops, time_limit=a.time_limit)
+            an = Analyzer(sl, max_ops=a.max_ops, time_limit=a.time_limit, mem_limit_mb=a.mem_limit)
             try:
                 complete = an.analyze_test(c, f)
                 report.append(summarise(an, c, f, complete))
@@ -2258,6 +2268,14 @@ def run(sl, a):
 
 
 SER_MAX_NODES = 3000
+
+
+def rss_bytes():
+    try:
+        with open('/proc/self/statm') as fh:
+            return int(fh.read().split()[1]) * os.sysconf('SC_PAGE_SIZE')
+    except (OSError, ValueError):
+        return 0
 
 
 def short(text, n=400):
