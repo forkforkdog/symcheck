@@ -1,0 +1,6 @@
+out/
+cache/
+lib/
+symcheck-out/
+test/symdyn/
+_SymAll.sol

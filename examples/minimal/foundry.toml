@@ -1,0 +1,11 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = ["lib"]
+solc = "0.8.28"
+ast = true
+# hevm cannot run tests built with dynamic linking (forge >= 1.x)
+dynamic_test_linking = false
+# symdyn writes its traces here
+fs_permissions = [{ access = "read-write", path = "./symcheck-out" }]

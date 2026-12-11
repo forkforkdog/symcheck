@@ -1,0 +1,2 @@
+slither-analyzer==0.11.6
+pycryptodome>=3.18
